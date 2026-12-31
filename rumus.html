@@ -1226,17 +1226,24 @@ function shbRender(){
   });
 })();
 
+const shSize=it=>VARS[it.vk].rng?0:it.base.length;
+const shSizeLab=it=>shSize(it)?' '+shSize(it)+(VARS[it.vk].mod===10?' Digit':' Angka'):'';
+function shSplit(ids,all){const g=new Map();ids.forEach(id=>{const it=all.find(x=>x.id===id);if(!it)return;const k=it.vk+'|'+shSize(it);if(!g.has(k))g.set(k,[]);g.get(k).push(id);});
+  const vo=Object.keys(RH_VCODE);
+  return [...g.entries()].sort((a,b)=>{const [v,n]=a[0].split('|'),[w,m]=b[0].split('|');return vo.indexOf(v)-vo.indexOf(w)||n-m;}).map(e=>e[1]);}
 function shbGabText(ids,extra){
   const all=extra||shbGet(),sel=ids.map(id=>all.find(x=>x.id===id)).filter(Boolean);
   if(!sel.length)return {err:'Centang dulu minimal 1 rumus'};
   const mk0=sel[0].mkt,day0=sel[0].day||0;
   if(sel.some(it=>it.mkt!==mk0||(it.day||0)!==day0))return {err:'Gabung hanya untuk pasaran & hari yang sama'};
+  const G=shSplit(ids,all);
+  if(G.length>1){const r=G.map(g=>shbGabText(g,all)).filter(x=>!x.err);return r.length?{txt:r.map(x=>x.txt).join('\n\n\n')}:{err:'Data kurang untuk rumus yang dipilih'};}
   const items=sel.map(it=>{const rows=rhRows(chainOf(it.mkt,it.day||0),it.spec,it.vk,it.L);return rows?{it,rows}:null;}).filter(Boolean);
   if(!items.length)return {err:'Data kurang untuk rumus yang dipilih'};
   const n=Math.min(...items.map(x=>x.rows.length)),lines=[],hits=[];
   const rowsOf=x=>x.rows.slice(x.rows.length-n);
   const R=items.map(rowsOf);
-  const vks=[...new Set(items.map(x=>x.it.vk))],lbOf=v=>WBR_MAP[v]||SH_NAME[v]||String(VARS[v].lab).toUpperCase(),lbAll=vks.map(lbOf).join(' + '),rl=vks.length===1?(WBR_MAP[vks[0]]||''):'';
+  const vks=[...new Set(items.map(x=>x.it.vk))],lbOf=v=>WBR_MAP[v]||SH_NAME[v]||String(VARS[v].lab).toUpperCase(),lbAll=lbOf(vks[0])+shSizeLab(sel[0]),rl=lbAll;
   for(let r=0;r<n;r++){
     const last=R[0][r].last;
     const sets=items.map((x,k)=>{const V=VARS[x.it.vk],row=R[k][r],S=setOf(x.it.base,row.v,V.mod);
@@ -1271,15 +1278,13 @@ function shbGabText(ids,extra){
       if(!rkIsAdmin()){msg('🔒 Hanya admin');return;}
       const sel=shbGet().filter(it=>shSel.has(it.id)),r=shbGabText(sel.map(it=>it.id));
       if(r.err||!sel.length){msg(r.err||'Centang dulu minimal 1 rumus');return;}
-      const mk=sel[0].mkt,vks=[...new Set(sel.map(it=>it.vk))];
-      const lb=vks.map(v=>WBR_MAP[v]||SH_NAME[v]||v).join(' + ');
-      const c=shChunk(sel.map(it=>it.id));if(!c.parts.length){msg('Data kurang untuk dikirim');return;}
-      const posts=c.parts.map((p,i)=>{let T=p.txt;
-        if(vks.length>1&&!/Rumus\s*[:：]/i.test(T)){const L=T.split('\n'),k=L.findIndex(l=>/WONGBAGUS PREDICTION/i.test(l));if(k>=0){L.splice(Math.min(k+2,L.length),0,'📝 Rumus : '+lb);T=L.join('\n');}}
-        let h=0;for(let j=0;j<T.length;j++)h=(h*31+T.charCodeAt(j))|0;
-        return {id:'gb|'+mk+'|'+(h>>>0).toString(36),judul:(mk+' · '+lb+(c.parts.length>1?' ('+(i+1)+'/'+c.parts.length+')':'')).slice(0,120),isi:T};});
+      const mk=sel[0].mkt,posts=[];
+      shSplit(sel.map(it=>it.id),sel).forEach(g=>{const it=sel.find(x=>x.id===g[0]),lb=(WBR_MAP[it.vk]||SH_NAME[it.vk]||it.vk)+shSizeLab(it),c=shChunk(g);
+        c.parts.forEach((p,i)=>{const T=p.txt;let h=0;for(let j=0;j<T.length;j++)h=(h*31+T.charCodeAt(j))|0;
+          posts.push({id:'gb|'+mk+'|'+(h>>>0).toString(36),judul:(mk+' · '+lb+(c.parts.length>1?' ('+(i+1)+'/'+c.parts.length+')':'')).slice(0,120),isi:T});});});
+      if(!posts.length){msg('Data kurang untuk dikirim');return;}
       t.textContent='Mengirim…';
-      try{const m=await wbKirim(posts);msg((m||'Terkirim ✓')+(c.parts.length>1?' · dipecah '+c.parts.length+' postingan':''));}catch(_){msg('Gagal kirim');}
+      try{const m=await wbKirim(posts);msg((m||'Terkirim ✓')+(posts.length>1?' · '+posts.length+' postingan':''));}catch(_){msg('Gagal kirim');}
       return;
     }
     if(t.id==='shBiasaBlog'){
@@ -2290,11 +2295,11 @@ async function shSendMarket(want,btn){
   const mdEl=document.getElementById('shSendMode');
   if(mdEl&&mdEl.value==='biasa'){const P=shBiasaPosts(act.map(x=>x.it.id));if(!P.posts.length){msg('Data kurang untuk dikirim');return;}btn.textContent='Mengirim…';
     try{const m=await wbKirim(P.posts);msg((m||'Terkirim ✓ '+P.posts.length+' postingan')+(P.skip?' · '+P.skip+' dilewati':''));}catch(_){msg('Gagal kirim');}return;}
-  const grp=new Map();act.forEach(x=>{const k=[x.it.mkt,x.it.day||0,x.it.vk].join('|');if(!grp.has(k))grp.set(k,[]);grp.get(k).push(x.it.id);});
+  const grp=new Map();act.forEach(x=>{const k=[x.it.mkt,x.it.day||0,x.it.vk,shSize(x.it)].join('|');if(!grp.has(k))grp.set(k,[]);grp.get(k).push(x.it.id);});
   const posts=[];let skip=0;
   grp.forEach((ids,k)=>{const c=shChunk(ids);skip+=c.skip;const [mk,day,vk]=k.split('|'),n=c.parts.length;
     c.parts.forEach((p,i)=>{const txt=p.txt;let h=0;for(let j=0;j<txt.length;j++)h=(h*31+txt.charCodeAt(j))|0;
-      posts.push({id:'bk|'+mk+'|'+day+'|'+vk+'|'+(h>>>0).toString(36),judul:(mk+' · '+(WBR_MAP[vk]||SH_NAME[vk]||vk)+(n>1?' ('+(i+1)+'/'+n+')':'')).slice(0,120),isi:txt});});});
+      posts.push({id:'bk|'+mk+'|'+day+'|'+vk+'|'+(h>>>0).toString(36),judul:(mk+' · '+(WBR_MAP[vk]||SH_NAME[vk]||vk)+shSizeLab(shbGet().find(x=>x.id===ids[0]))+(n>1?' ('+(i+1)+'/'+n+')':'')).slice(0,120),isi:txt});});});
   if(!posts.length){msg('Data kurang untuk dikirim');return;}
   btn.textContent='Mengirim…';
   try{const m=await wbKirim(posts);msg((m||'Terkirim ✓ '+posts.length+' postingan')+(skip?' · '+skip+' dilewati':''));}catch(_){msg('Gagal kirim');}
